@@ -439,6 +439,8 @@ protected:
      */
     bool mFilteringEnabled;
 
+    bool mUseEglProxy;
+
     /**
      * mTexName is the name of the OpenGL texture to which streamed images will
      * be bound when updateTexImage is called. It is set at construction time

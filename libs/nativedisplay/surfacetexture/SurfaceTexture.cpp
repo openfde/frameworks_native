@@ -28,6 +28,7 @@
 #include <system/window.h>
 #include <ui/GraphicBuffer.h>
 #include <utils/Trace.h>
+#include <cutils/properties.h>
 
 #include <com_android_graphics_libgui_flags.h>
 #include <atomic>
@@ -56,11 +57,19 @@ SurfaceTexture::SurfaceTexture(uint32_t tex, uint32_t texTarget, bool useFenceSy
         mDefaultWidth(1),
         mDefaultHeight(1),
         mFilteringEnabled(true),
+        mUseEglProxy(false),
         mTexName(tex),
         mUseFenceSync(useFenceSync),
         mTexTarget(texTarget),
         mCurrentTexture(nullptr),
         mOpMode(OpMode::attachedToGL) {
+
+    char prop_egl_type[PROPERTY_VALUE_MAX];
+    property_get("ro.hardware.graphics.egl", prop_egl_type, "none");
+    if (strcmp(prop_egl_type, "proxy") == 0) {
+        mUseEglProxy = true;
+    }
+	
     std::tie(mConsumer, mSurface) =
             BufferItemConsumer::create(DEFAULT_USAGE_FLAGS, BufferItemConsumer::DEFAULT_MAX_BUFFERS,
                                        isControlledByApp);
@@ -77,11 +86,19 @@ SurfaceTexture::SurfaceTexture(uint32_t texTarget, bool useFenceSync, bool isCon
         mDefaultWidth(1),
         mDefaultHeight(1),
         mFilteringEnabled(true),
+        mUseEglProxy(false),
         mTexName(0),
         mUseFenceSync(useFenceSync),
         mTexTarget(texTarget),
         mCurrentTexture(nullptr),
         mOpMode(OpMode::detached) {
+
+	char prop_egl_type[PROPERTY_VALUE_MAX];
+    property_get("ro.hardware.graphics.egl", prop_egl_type, "none");
+    if (strcmp(prop_egl_type, "proxy") == 0) {
+        mUseEglProxy = true;
+    }
+
     std::tie(mConsumer, mSurface) =
             BufferItemConsumer::create(DEFAULT_USAGE_FLAGS, BufferItemConsumer::DEFAULT_MAX_BUFFERS,
                                        isControlledByApp);
