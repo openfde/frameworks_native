@@ -305,7 +305,8 @@ void* Loader::open(egl_connection_t* cnx) {
 
     // Attempt to load native GLES drivers specified by ro.hardware.egl if native is selected.
     // If native is selected but fail to load, abort.
-    if (!hnd && android::GraphicsEnv::getInstance().shouldUseNativeDriver()) {
+    auto proxy = base::GetProperty(RO_PROXY_SUFFIX_PROPERTY, "");
+    if (!hnd && android::GraphicsEnv::getInstance().shouldUseNativeDriver() && proxy.empty()) {
         auto driverSuffix = base::GetProperty(RO_DRIVER_SUFFIX_PROPERTY, "");
         LOG_ALWAYS_FATAL_IF(driverSuffix.empty(),
                             "Native GLES driver is selected but not specified in %s",
