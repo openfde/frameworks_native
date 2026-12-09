@@ -107,6 +107,8 @@ public:
 
     void onFirstRef() override;
 
+    void setPackageName(const String8& name);
+
     /**
      * updateTexImage acquires the most recently queued buffer, and sets the
      * image contents of the target texture to it.
@@ -163,7 +165,8 @@ public:
      * from the BufferItem sub parts.
      */
     static void computeTransformMatrix(float outTransform[16], const sp<GraphicBuffer>& buf,
-                                       const Rect& cropRect, uint32_t transform, bool filtering);
+                                       const Rect& cropRect, uint32_t transform, bool filtering,
+                                       bool useProxy = false, const String8& packageName = String8());
 
     /**
      * Scale the crop down horizontally or vertically such that it has the
@@ -362,6 +365,8 @@ protected:
      */
     static const uint64_t DEFAULT_USAGE_FLAGS = GraphicBuffer::USAGE_HW_TEXTURE;
 
+    String8 mPackageName;
+
     mutable std::mutex mPendingFreedBuffersLock;
     typedef ftl::SmallVector<sp<GraphicBuffer>, 8> PendingFreedBuffers;
     PendingFreedBuffers mPendingFreedBuffers GUARDED_BY(mPendingFreedBuffersLock);
@@ -438,6 +443,8 @@ protected:
      * setFilteringEnabled().
      */
     bool mFilteringEnabled;
+
+    bool mUseEglProxy;
 
     /**
      * mTexName is the name of the OpenGL texture to which streamed images will

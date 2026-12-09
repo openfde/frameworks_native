@@ -28,6 +28,7 @@
 #include <system/window.h>
 #include <ui/GraphicBuffer.h>
 #include <utils/Trace.h>
+#include <cutils/properties.h>
 
 #include <com_android_graphics_libgui_flags.h>
 #include <atomic>
@@ -56,6 +57,7 @@ SurfaceTexture::SurfaceTexture(uint32_t tex, uint32_t texTarget, bool useFenceSy
         mDefaultWidth(1),
         mDefaultHeight(1),
         mFilteringEnabled(true),
+        mUseEglProxy(false),
         mTexName(tex),
         mUseFenceSync(useFenceSync),
         mTexTarget(texTarget),
@@ -64,6 +66,12 @@ SurfaceTexture::SurfaceTexture(uint32_t tex, uint32_t texTarget, bool useFenceSy
     std::tie(mConsumer, mSurface) =
             BufferItemConsumer::create(DEFAULT_USAGE_FLAGS, BufferItemConsumer::DEFAULT_MAX_BUFFERS,
                                        isControlledByApp);
+
+    char prop_egl_type[PROPERTY_VALUE_MAX];
+    property_get("ro.hardware.graphics.egl", prop_egl_type, "none");
+    if (strcmp(prop_egl_type, "proxy") == 0) {
+        mUseEglProxy = true;
+    }
 }
 
 SurfaceTexture::SurfaceTexture(uint32_t texTarget, bool useFenceSync, bool isControlledByApp)
@@ -77,6 +85,7 @@ SurfaceTexture::SurfaceTexture(uint32_t texTarget, bool useFenceSync, bool isCon
         mDefaultWidth(1),
         mDefaultHeight(1),
         mFilteringEnabled(true),
+        mUseEglProxy(false),
         mTexName(0),
         mUseFenceSync(useFenceSync),
         mTexTarget(texTarget),
@@ -85,6 +94,21 @@ SurfaceTexture::SurfaceTexture(uint32_t texTarget, bool useFenceSync, bool isCon
     std::tie(mConsumer, mSurface) =
             BufferItemConsumer::create(DEFAULT_USAGE_FLAGS, BufferItemConsumer::DEFAULT_MAX_BUFFERS,
                                        isControlledByApp);
+
+    char prop_egl_type[PROPERTY_VALUE_MAX];
+    property_get("ro.hardware.graphics.egl", prop_egl_type, "none");
+    if (strcmp(prop_egl_type, "proxy") == 0) {
+        mUseEglProxy = true;
+    }
+}
+
+void SurfaceTexture::setPackageName(const String8& name) {
+    std::scoped_lock _l(mMutex);
+    if (mAbandoned) {
+        SFT_LOGE("setPackageName: SurfaceTexture is abandoned!");
+        return;
+    }
+    mPackageName = name;
 }
 
 status_t SurfaceTexture::setDefaultBufferSize(uint32_t w, uint32_t h) {
@@ -297,15 +321,18 @@ void SurfaceTexture::computeCurrentTransformMatrixLocked() {
         SFT_LOGD("computeCurrentTransformMatrixLocked: no current item");
     }
     computeTransformMatrix(mCurrentTransformMatrix, mCurrentTexture, mCurrentCrop,
-                           mCurrentTransform, mFilteringEnabled);
+                           mCurrentTransform, mFilteringEnabled, mUseEglProxy, mPackageName);
 }
 
 void SurfaceTexture::computeTransformMatrix(float outTransform[16], const sp<GraphicBuffer>& buf,
                                             const Rect& cropRect, uint32_t transform,
-                                            bool filtering) {
+                                            bool filtering, bool useProxy, const String8& packageName) {
     // Transform matrices
     static const mat4 mtxFlipH(-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1);
     static const mat4 mtxFlipV(1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1);
+    // mtxFlipVT: identical flip expressed in row-major float[16] layout.
+    // After the final left-multiply by mtxFlipV, this branch yields t' = 2t+1.
+    static const mat4 mtxFlipVT(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1);
     static const mat4 mtxRot90(0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1);
 
     mat4 xform;
@@ -313,7 +340,15 @@ void SurfaceTexture::computeTransformMatrix(float outTransform[16], const sp<Gra
         xform *= mtxFlipH;
     }
     if (transform & NATIVE_WINDOW_TRANSFORM_FLIP_V) {
-        xform *= mtxFlipV;
+        if (useProxy) {
+            if (strcmp(packageName.c_str(), "tv.danmaku.bili") == 0) {
+                xform *= mtxFlipVT;
+            } else {
+                xform *= mtxFlipV;
+            }
+        } else {
+            xform *= mtxFlipV;
+        }
     }
     if (transform & NATIVE_WINDOW_TRANSFORM_ROT_90) {
         xform *= mtxRot90;
