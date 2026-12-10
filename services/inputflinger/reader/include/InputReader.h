@@ -137,6 +137,8 @@ public:
     void injectMotionEvent(MotionEvent* event, int32_t syncMode, int32_t timeoutMillis,
                            int32_t policyFlags) override;
 
+    void injectPointerMotion(int32_t steps, int32_t dx, int32_t dy) override;
+
     DeviceId getLastUsedInputDeviceId() override;
 
     void notifyMouseCursorFadedOnTyping() override;
