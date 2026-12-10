@@ -956,6 +956,10 @@ void InputReader::injectMotionEvent(MotionEvent* event, int32_t syncMode, int32_
     mEventHub->injectMotionEvent(event, syncMode, timeoutMillis, policyFlags);
 }
 
+void InputReader::injectPointerMotion(int32_t steps, int32_t dx, int32_t dy) {
+    mEventHub->injectPointerMotion(steps, dx, dy);
+}
+
 DeviceId InputReader::getLastUsedInputDeviceId() {
     std::scoped_lock _l(mLock);
     return mLastUsedDeviceId;

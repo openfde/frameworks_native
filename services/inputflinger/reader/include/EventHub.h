@@ -279,6 +279,16 @@ public:
     virtual void injectMotionEvent(MotionEvent* event, int32_t syncMode, int32_t timeoutMillis,
                                    int32_t policyFlags) const {}
 
+    /**
+     * FDE extension: inject a relative mouse motion into the wayland pointer pipe
+     * (/dev/input/wl_pointer_events), exactly like the hwc compositor does when it
+     * forwards host X11/wayland pointer motion. The input reader will decode it like a
+     * real mouse event from the wayland_pointer device.
+     *
+     * The default implementation is a no-op, only the real EventHub can inject events.
+     */
+    virtual void injectPointerMotion(int32_t steps, int32_t dx, int32_t dy) const {}
+
     virtual std::optional<RawAbsoluteAxisInfo> getAbsoluteAxisInfo(RawDeviceId deviceId,
                                                                    int axis) const = 0;
 
@@ -532,6 +542,8 @@ public:
 
     void injectMotionEvent(MotionEvent* event, int32_t syncMode, int32_t timeoutMillis,
                            int32_t policyFlags) const override final;
+
+    void injectPointerMotion(int32_t steps, int32_t dx, int32_t dy) const override final;
 
     std::optional<RawAbsoluteAxisInfo> getAbsoluteAxisInfo(RawDeviceId deviceId,
                                                            int axis) const override final;

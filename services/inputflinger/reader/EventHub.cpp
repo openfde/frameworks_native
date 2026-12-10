@@ -1268,6 +1268,56 @@ void EventHub::injectMotionEvent(MotionEvent* motion, int32_t /*syncMode*/,
     }
 }
 
+// FDE: inject a relative mouse motion into the wayland pointer pipe, exactly like the hwc
+// compositor does when it forwards host X11/wayland pointer motion. The input reader will
+// decode it like a real mouse event from the wayland_pointer device.
+void EventHub::injectPointerMotion(int32_t steps, int32_t dx, int32_t dy) const {
+    if (steps <= 0 || steps > 21 || (dx == 0 && dy == 0)) {
+        return;
+    }
+
+    struct timespec rt;
+    if (clock_gettime(CLOCK_MONOTONIC, &rt) == -1) {
+        rt.tv_sec = 0;
+        rt.tv_nsec = 0;
+    }
+
+    // Three input_events per step (REL_X, REL_Y, SYN_REPORT), mirroring how the compositor
+    // writes host pointer motion into this pipe.
+    struct input_event event[64];
+    size_t n = 0;
+    auto addEvent = [&](uint16_t type, uint16_t code, int32_t value) {
+        event[n].input_event_sec = rt.tv_sec;
+        event[n].input_event_usec = rt.tv_nsec / 1000;
+        event[n].type = type;
+        event[n].code = code;
+        event[n].value = value;
+        n++;
+    };
+    for (int32_t i = 0; i < steps; i++) {
+        addEvent(EV_REL, REL_X, dx);
+        addEvent(EV_REL, REL_Y, dy);
+        addEvent(EV_SYN, SYN_REPORT, 0);
+    }
+
+    // The device fd is opened with O_NONBLOCK, so writing while the EventHub lock is held cannot
+    // block: if the pipe is full the events are dropped instead of deadlocking the input thread.
+    std::scoped_lock _l(mLock);
+    Device* device = getDeviceByPathLocked(INPUT_PIPE_NAME[WL_INPUT_POINTER]);
+    if (device == nullptr || device->fd < 0) {
+        ALOGW("%s: pointer pipe '%s' is not available", __func__,
+              INPUT_PIPE_NAME[WL_INPUT_POINTER]);
+        return;
+    }
+
+    const size_t size = n * sizeof(struct input_event);
+    const ssize_t written = write(device->fd, event, size);
+    if (written != static_cast<ssize_t>(size)) {
+        ALOGE("%s: failed to write %zu pointer events to '%s': %s", __func__, n,
+              INPUT_PIPE_NAME[WL_INPUT_POINTER], strerror(errno));
+    }
+}
+
 std::optional<RawAbsoluteAxisInfo> EventHub::getAbsoluteAxisInfo(RawDeviceId deviceId,
                                                                  int axis) const {
     if (axis < 0 || axis > ABS_MAX) {
@@ -2623,7 +2673,9 @@ void EventHub::openDeviceLocked(const std::string& devicePath) {
 
     if (isWayland) {
         identifier.name = INPUT_TYPE_NAME[inputType];
-        identifier.bus = BUS_VIRTUAL;
+        // OpenFDE: expose the wayland pointer as a USB mouse so apps that gate
+        // pointer mode on InputDevice.isExternal() detect a "plugged" mouse.
+        identifier.bus = (inputType == WL_INPUT_POINTER) ? BUS_USB : BUS_VIRTUAL;
         identifier.product = 1;
         identifier.vendor = 1;
         identifier.version = 1;
@@ -2930,6 +2982,12 @@ void EventHub::openDeviceLocked(const std::string& devicePath) {
             device->classes |= InputDeviceClass::EXTERNAL;
             if (device->configuration) {
                 device->configuration->addProperty("touch.displayId", "local:1");
+                device->configuration->addProperty("device.internal", "0");
+            }
+            ALOGE("Force bind %s to EXTERNAL", devicePath.c_str());
+        } else if (devicePath == "/dev/input/wl_pointer_events") {
+            device->classes |= InputDeviceClass::EXTERNAL;
+            if (device->configuration) {
                 device->configuration->addProperty("device.internal", "0");
             }
             ALOGE("Force bind %s to EXTERNAL", devicePath.c_str());

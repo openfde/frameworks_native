@@ -384,6 +384,15 @@ public:
     virtual void injectMotionEvent(MotionEvent* event, int32_t syncMode, int32_t timeoutMillis,
                                    int32_t policyFlags) {}
 
+    /**
+     * FDE extension: inject a relative mouse motion into the input reader (see
+     * EventHub::injectPointerMotion), so the reader produces a mouse event that is
+     * indistinguishable from host X11/wayland pointer motion.
+     *
+     * The default implementation is a no-op.
+     */
+    virtual void injectPointerMotion(int32_t steps, int32_t dx, int32_t dy) {}
+
     /* Enable sensor in input reader mapper. */
     virtual bool enableSensor(DeviceId deviceId, InputDeviceSensorType sensorType,
                               std::chrono::microseconds samplingPeriod,
