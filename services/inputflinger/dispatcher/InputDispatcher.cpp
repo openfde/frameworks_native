@@ -2220,6 +2220,27 @@ bool InputDispatcher::dispatchMotionLocked(nsecs_t currentTime,
         if (result.ok()) {
             inputTargets = std::move(*result);
             injectionResult = InputEventInjectionResult::SUCCEEDED;
+
+            // Notify the policy when mouse hover enters a new application window, so it can
+            // switch simulated-touch mode for the window under the pointer before the click.
+            for (const InputTarget& target : inputTargets) {
+                if (target.dispatchMode != InputTarget::DispatchMode::HOVER_ENTER
+                        || !target.flags.test(InputTarget::Flags::FOREGROUND)
+                        || target.windowHandle == nullptr) {
+                    continue;
+                }
+                const gui::WindowInfo* info = target.windowHandle->getInfo();
+                const int32_t type = static_cast<int32_t>(info->layoutParamsType);
+                const bool isAppWindow =
+                        type >= static_cast<int32_t>(gui::WindowInfo::Type::FIRST_APPLICATION_WINDOW)
+                        && type <= static_cast<int32_t>(gui::WindowInfo::Type::LAST_SUB_WINDOW);
+                if (isAppWindow && !info->packageName.empty()
+                        && info->packageName != "<null>"
+                        && info->packageName != mLastHoveredPackageName) {
+                    mLastHoveredPackageName = info->packageName;
+                    sendHoverWindowChangedCommandLocked(info->packageName, info->displayId);
+                }
+            }
         } else {
             injectionResult = result.error().code();
         }
@@ -6838,6 +6859,15 @@ void InputDispatcher::sendDropWindowCommandLocked(const sp<IBinder>& token, vec2
     auto command = [this, token, location, rawLocation]() REQUIRES(mLock) {
         scoped_unlock unlock(mLock);
         mPolicy.notifyDropWindow(token, location, rawLocation);
+    };
+    postCommandLocked(std::move(command));
+}
+
+void InputDispatcher::sendHoverWindowChangedCommandLocked(const std::string& packageName,
+                                                          ui::LogicalDisplayId displayId) {
+    auto command = [this, packageName, displayId]() REQUIRES(mLock) {
+        scoped_unlock unlock(mLock);
+        mPolicy.notifyHoverWindowChanged(packageName, displayId);
     };
     postCommandLocked(std::move(command));
 }
