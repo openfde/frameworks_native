@@ -692,6 +692,9 @@ private:
     void setFocusedApplicationLocked(
             ui::LogicalDisplayId displayId,
             const std::shared_ptr<InputApplicationHandle>& inputApplicationHandle) REQUIRES(mLock);
+    // Last application package reported as the mouse hover target (dedup).
+    std::string mLastHoveredPackageName GUARDED_BY(mLock);
+
     // Focused applications.
     std::unordered_map<ui::LogicalDisplayId /*displayId*/, std::shared_ptr<InputApplicationHandle>>
             mFocusedApplicationHandlesByDisplay GUARDED_BY(mLock);
@@ -984,6 +987,8 @@ private:
             REQUIRES(mLock);
     void sendDropWindowCommandLocked(const sp<IBinder>& token, vec2 location, vec2 rawLocation)
             REQUIRES(mLock);
+    void sendHoverWindowChangedCommandLocked(const std::string& packageName,
+                                             ui::LogicalDisplayId displayId) REQUIRES(mLock);
     void onAnrLocked(const std::shared_ptr<Connection>& connection) REQUIRES(mLock);
     void onAnrLocked(std::shared_ptr<InputApplicationHandle> application) REQUIRES(mLock);
     void updateLastAnrStateLocked(const sp<android::gui::WindowInfoHandle>& window,

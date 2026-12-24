@@ -176,6 +176,11 @@ public:
     /* Notifies the system that a window has been dropped on. */
     virtual void notifyDropWindow(const sp<IBinder>& token, vec2 location, vec2 rawLocation) = 0;
 
+    /* Notifies the policy that mouse hover has entered an application window.
+     * Default no-op so existing test mocks remain valid. */
+    virtual void notifyHoverWindowChanged(const std::string& packageName,
+                                          ui::LogicalDisplayId displayId) {}
+
     /* Notifies the policy that there was an input device interaction with apps. */
     virtual void notifyDeviceInteraction(DeviceId deviceId, nsecs_t timestamp,
                                          const std::set<gui::Uid>& uids) = 0;
