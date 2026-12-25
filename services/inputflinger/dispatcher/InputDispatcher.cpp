@@ -84,6 +84,16 @@ namespace android::inputdispatcher {
 
 namespace {
 
+// WindowManager.LayoutParams.TYPE_APPLICATION_CAPTION_BAR (FIRST_SUB_WINDOW + 6),
+// the desktop/freeform application title bar window created by WM Shell.
+constexpr int32_t kTypeApplicationCaptionBar = 1006;
+// Sentinel "package name" reported to the hover policy when the mouse hovers the title bar.
+// The caption window's packageName is null ("<null>" in native), so a real package name cannot
+// identify it; this sentinel reuses the existing notifyHoverWindowChanged callback and cannot
+// collide with a real Android package name. Keep in sync with
+// InputManagerService.HOVER_PACKAGE_CAPTION_BAR.
+constexpr const char* kHoverCaptionBarPackage = "<fde_caption_bar>";
+
 template <class Entry>
 void ensureEventTraced(const Entry& entry) {
     if (!entry.traceTracker) {
@@ -2223,22 +2233,51 @@ bool InputDispatcher::dispatchMotionLocked(nsecs_t currentTime,
 
             // Notify the policy when mouse hover enters a new application window, so it can
             // switch simulated-touch mode for the window under the pointer before the click.
+            // The desktop/freeform title bar (TYPE_APPLICATION_CAPTION_BAR = 1006, named
+            // "Caption of Task=...") has a null packageName ("<null>" in native) and is normally
+            // filtered out below. Report it with a sentinel package so the policy can force
+            // native mouse events on the title bar: simulated touch pins MotionEntry.displayId
+            // to the origin display and breaks cross-display window dragging. Caption hover takes
+            // priority over any app window in the same HOVER_ENTER batch.
+            const InputTarget* captionTarget = nullptr;
             for (const InputTarget& target : inputTargets) {
                 if (target.dispatchMode != InputTarget::DispatchMode::HOVER_ENTER
-                        || !target.flags.test(InputTarget::Flags::FOREGROUND)
                         || target.windowHandle == nullptr) {
                     continue;
                 }
                 const gui::WindowInfo* info = target.windowHandle->getInfo();
                 const int32_t type = static_cast<int32_t>(info->layoutParamsType);
-                const bool isAppWindow =
-                        type >= static_cast<int32_t>(gui::WindowInfo::Type::FIRST_APPLICATION_WINDOW)
-                        && type <= static_cast<int32_t>(gui::WindowInfo::Type::LAST_SUB_WINDOW);
-                if (isAppWindow && !info->packageName.empty()
-                        && info->packageName != "<null>"
-                        && info->packageName != mLastHoveredPackageName) {
-                    mLastHoveredPackageName = info->packageName;
-                    sendHoverWindowChangedCommandLocked(info->packageName, info->displayId);
+                if (type == kTypeApplicationCaptionBar
+                        && info->name.find("Caption of Task=") != std::string::npos) {
+                    captionTarget = &target;
+                    break;
+                }
+            }
+            if (captionTarget) {
+                const std::string captionPackage(kHoverCaptionBarPackage);
+                if (captionPackage != mLastHoveredPackageName) {
+                    mLastHoveredPackageName = captionPackage;
+                    sendHoverWindowChangedCommandLocked(
+                            captionPackage, captionTarget->windowHandle->getInfo()->displayId);
+                }
+            } else {
+                for (const InputTarget& target : inputTargets) {
+                    if (target.dispatchMode != InputTarget::DispatchMode::HOVER_ENTER
+                            || !target.flags.test(InputTarget::Flags::FOREGROUND)
+                            || target.windowHandle == nullptr) {
+                        continue;
+                    }
+                    const gui::WindowInfo* info = target.windowHandle->getInfo();
+                    const int32_t type = static_cast<int32_t>(info->layoutParamsType);
+                    const bool isAppWindow =
+                            type >= static_cast<int32_t>(gui::WindowInfo::Type::FIRST_APPLICATION_WINDOW)
+                            && type <= static_cast<int32_t>(gui::WindowInfo::Type::LAST_SUB_WINDOW);
+                    if (isAppWindow && !info->packageName.empty()
+                            && info->packageName != "<null>"
+                            && info->packageName != mLastHoveredPackageName) {
+                        mLastHoveredPackageName = info->packageName;
+                        sendHoverWindowChangedCommandLocked(info->packageName, info->displayId);
+                    }
                 }
             }
         } else {
