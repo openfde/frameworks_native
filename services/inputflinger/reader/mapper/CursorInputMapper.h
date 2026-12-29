@@ -57,10 +57,13 @@ public:
 
     inline int32_t getX() const { return mX; }
     inline int32_t getY() const { return mY; }
+    inline bool hasPosition() const { return mHasX && mHasY; }
 
 private:
     int32_t mX;
     int32_t mY;
+    bool mHasX;
+    bool mHasY;
 
     void clearPosition();
 };

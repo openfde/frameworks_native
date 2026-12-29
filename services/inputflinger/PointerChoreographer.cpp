@@ -302,9 +302,9 @@ static ui::LogicalDisplayId lastDisplayId = ui::LogicalDisplayId::INVALID;
 // enters the "near edge" branch and replaces the absolute X11 coordinate with
 // the scaled REL-driven position - the crosshair then outruns the X11 cursor.
 static int currentDisplayWidth() {
-    int width = property_get_int32("openfde.display_width", 1920);
+    int width = property_get_int32("vendor.sys.display_width", 1920);
     if (lastDisplayId.isValid() && lastDisplayId.val() != 0) {
-        const int external = property_get_int32("openfde.external_display_width", 0);
+        const int external = property_get_int32("vendor.sys.ext_display_width", 0);
         if (external > 0) {
             width = external;
         }
@@ -332,7 +332,7 @@ void PointerChoreographer::processPointerDeviceMotionEventLocked(NotifyMotionArg
     }
     if(lastDisplayId != newArgs.displayId){
         lastDisplayId = newArgs.displayId;
-        property_set("fde.last_display_id", lastDisplayId.toString().c_str());
+        property_set("vendor.sys.last_display_id", lastDisplayId.toString().c_str());
     }
 
     nsecs_t now = systemTime(SYSTEM_TIME_MONOTONIC);
@@ -348,6 +348,26 @@ void PointerChoreographer::processPointerDeviceMotionEventLocked(NotifyMotionArg
     }
 
     const auto position = pc.getPosition();
+
+    // Only absolute pointer devices (the pointer pipe injected by the X11/Wayland
+    // HWC, which reports EV_ABS ABS_X/ABS_Y) carry a real absolute cursor position
+    // in xCursorPosition/yCursorPosition. Host evdev mice/touchpads are relative:
+    // CursorInputMapper marks their position invalid (NaN) and the touchpad
+    // gesture converter emits 0,0 with ToolType::FINGER. In that case the
+    // PointerController position updated by move() above is authoritative for
+    // both axes; otherwise the absolute branch below pins the cursor to y=0.
+    const bool hasAbsoluteCursor =
+            newArgs.pointerProperties[0].toolType == ToolType::MOUSE &&
+            MotionEvent::isValidCursorPosition(newArgs.xCursorPosition, newArgs.yCursorPosition);
+    if (!hasAbsoluteCursor) {
+        newArgs.pointerCoords[0].setAxisValue(AMOTION_EVENT_AXIS_X, position.x);
+        newArgs.pointerCoords[0].setAxisValue(AMOTION_EVENT_AXIS_Y, position.y);
+        newArgs.xCursorPosition = position.x;
+        newArgs.yCursorPosition = position.y;
+        lastXCursorPosition = static_cast<int>(position.x);
+        return;
+    }
+
     ALOGD("processPointerDeviceMotionEventLocked2: newArgs.xCursorPosition: %f, newArgs.yCursorPosition: %f", newArgs.xCursorPosition, newArgs.yCursorPosition);
     ALOGD("processPointerDeviceMotionEventLocked: position.x: %f, position.y: %f", position.x, position.y);
     int current_xCursorPosition = newArgs.xCursorPosition;
@@ -1043,8 +1063,14 @@ bool PointerChoreographer::setPointerIcon(
 }
 
 void PointerChoreographer::setCustomPointerIcon(const SpriteIcon& icon) {
-    std::scoped_lock _l(getLock());
-    for (auto& [displayId, controller] : mMousePointersByDisplay) {
+    std::scoped_lock lock(getLock());
+    for (const auto& [_, controller] : mMousePointersByDisplay) {
+        controller->setCustomPointerIcon(icon);
+    }
+    for (const auto& [_, controller] : mStylusPointersByDevice) {
+        controller->setCustomPointerIcon(icon);
+    }
+    for (const auto& [_, controller] : mDrawingTabletPointersByDevice) {
         controller->setCustomPointerIcon(icon);
     }
 }
