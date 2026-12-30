@@ -85,7 +85,7 @@ void RenderSurface::initialize() {
     int status = native_window_api_connect(window, NATIVE_WINDOW_API_EGL);
     ALOGE_IF(status != NO_ERROR, "Unable to connect BQ producer: %d", status);
     char value[PROPERTY_VALUE_MAX];
-    property_get("openfde.x11.display", value, "0");
+    property_get("vendor.sys.x11_mode", value, "0");
     status = native_window_set_buffers_format(window,
         atoi(value) ? HAL_PIXEL_FORMAT_BGRA_8888 : HAL_PIXEL_FORMAT_RGBA_8888);
     ALOGE_IF(status != NO_ERROR, "Unable to set BQ format to RGBA888: %d", status);

@@ -107,6 +107,8 @@ void CursorPositionAccumulator::reset(InputDeviceContext& deviceContext) {
 void CursorPositionAccumulator::clearPosition() {
     mX = 0;
     mY = 0;
+    mHasX = false;
+    mHasY = false;
 }
 
 void CursorPositionAccumulator::process(const RawEvent& rawEvent) {
@@ -114,9 +116,11 @@ void CursorPositionAccumulator::process(const RawEvent& rawEvent) {
         switch (rawEvent.code) {
         case ABS_X:
             mX = rawEvent.value;
+            mHasX = true;
             break;
         case ABS_Y:
             mY = rawEvent.value;
+            mHasY = true;
             break;
         }
     }
@@ -348,10 +352,17 @@ std::list<NotifyArgs> CursorInputMapper::sync(nsecs_t when, nsecs_t readTime) {
 
     mPointerVelocityControl.move(when, &deltaX, &deltaY);
 
-    //float xCursorPosition = AMOTION_EVENT_INVALID_CURSOR_POSITION;
-    //float yCursorPosition = AMOTION_EVENT_INVALID_CURSOR_POSITION;
-    float xCursorPosition = mCursorPositionAccumulator.getX();
-    float yCursorPosition = mCursorPositionAccumulator.getY();
+    // Only devices that actually report EV_ABS ABS_X/ABS_Y (the pointer pipe
+    // injected by the X11/Wayland HWC) have an absolute cursor position. Host
+    // evdev mice/touchpads are relative devices, so keep the AOSP invalid
+    // marker and let PointerChoreographer use PointerController::move().
+    const bool hasCursorPosition = mCursorPositionAccumulator.hasPosition();
+    float xCursorPosition = hasCursorPosition
+            ? static_cast<float>(mCursorPositionAccumulator.getX())
+            : AMOTION_EVENT_INVALID_CURSOR_POSITION;
+    float yCursorPosition = hasCursorPosition
+            ? static_cast<float>(mCursorPositionAccumulator.getY())
+            : AMOTION_EVENT_INVALID_CURSOR_POSITION;
 
     // Moving an external trackball or mouse should wake the device.
     // We don't do this for internal cursor devices to prevent them from waking up
@@ -382,7 +393,7 @@ std::list<NotifyArgs> CursorInputMapper::sync(nsecs_t when, nsecs_t readTime) {
             moveCoords.setAxisValue(AMOTION_EVENT_AXIS_X, deltaX);
             moveCoords.setAxisValue(AMOTION_EVENT_AXIS_Y, deltaY);
         }
-        if (mSource == AINPUT_SOURCE_MOUSE) {
+        if (mSource == AINPUT_SOURCE_MOUSE && hasCursorPosition) {
             moveCoords.setAxisValue(AMOTION_EVENT_AXIS_X, xCursorPosition);
             moveCoords.setAxisValue(AMOTION_EVENT_AXIS_Y, yCursorPosition);
             ALOGD("CursorInputMapper::sync: xCursorPosition: %f, yCursorPosition: %f ", xCursorPosition, yCursorPosition);
@@ -487,6 +498,7 @@ std::list<NotifyArgs> CursorInputMapper::sync(nsecs_t when, nsecs_t readTime) {
 
     mCursorMotionAccumulator.finishSync();
     mCursorScrollAccumulator.finishSync();
+    mCursorPositionAccumulator.finishSync();
     return out;
 }
 

@@ -907,7 +907,7 @@ void TouchInputMapper::configureInputDevice(nsecs_t when, bool* outResetNeeded) 
     }
 
     // For the OpenFDE wayland virtual touchscreen, the raw ABS_MT_POSITION_X/Y range is
-    // populated by EventHub from the openfde.display_width/height system properties at device
+    // populated by EventHub from the vendor.sys.display_width/height system properties at device
     // open time. If the display resolution changes at runtime without reopening the device,
     // the cached raw range becomes stale relative to the coordinates reported by the host,
     // which are already in display pixels. Refresh the raw X/Y range from the current
